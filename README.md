@@ -98,4 +98,4 @@ cd frontend
 npm test
 npm run build
 ```
-Phase 3 Incremental Analysis Verification
+Phase 3 Incremental Analysis Verification.
