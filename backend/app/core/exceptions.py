@@ -91,12 +91,15 @@ class RateLimitError(AppError):
     def __init__(
         self,
         message: str = "GitHub API rate limit exceeded. Please try again later.",
+        *,
+        retry_after_seconds: float | None = None,
     ) -> None:
         super().__init__(
             message,
             code="RATE_LIMIT_EXCEEDED",
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
         )
+        self.retry_after_seconds = retry_after_seconds
 
 
 class ExternalServiceError(AppError):
@@ -109,6 +112,20 @@ class ExternalServiceError(AppError):
         super().__init__(
             message,
             code="EXTERNAL_SERVICE_UNAVAILABLE",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+
+class AIConfigurationError(AppError):
+    """Raised when AI features are disabled or provider credentials are missing."""
+
+    def __init__(
+        self,
+        message: str = "AI assistant is not configured. Set AI_ENABLED=true and a valid provider API key.",
+    ) -> None:
+        super().__init__(
+            message,
+            code="AI_NOT_CONFIGURED",
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 

@@ -1,7 +1,15 @@
 import type {
+  AIStatusResponse,
+  AnalysisHistoryItem,
   AnalysisStatusResponse,
   ApiErrorEnvelope,
+  ChatMessage,
+  ChatResponse,
+  Conversation,
+  FileChange,
   GitHubRepositoryMetadata,
+  IncrementalAnalysisRun,
+  KnowledgeIndexStatus,
   LivenessResponse,
   PaginatedResponse,
   ReadinessResponse,
@@ -13,6 +21,7 @@ import type {
   RepositoryInsight,
   RepositoryLanguage,
   RepositoryListResponse,
+  RepositorySnapshot,
   RepositoryTechnology,
 } from '../types/api';
 
@@ -202,4 +211,96 @@ export async function fetchAnalysisInsights(
   return requestJson<PaginatedResponse<RepositoryInsight>>(
     `/repositories/${repositoryId}/insights?limit=${limit}`
   );
+}
+
+export async function triggerIncrementalAnalysis(
+  repositoryId: string
+): Promise<IncrementalAnalysisRun> {
+  return requestJson<IncrementalAnalysisRun>(
+    `/repositories/${repositoryId}/incremental-analyze`,
+    { method: 'POST' }
+  );
+}
+
+export async function fetchSnapshots(
+  repositoryId: string
+): Promise<PaginatedResponse<RepositorySnapshot>> {
+  return requestJson<PaginatedResponse<RepositorySnapshot>>(
+    `/repositories/${repositoryId}/snapshots`
+  );
+}
+
+export async function fetchAnalysisHistory(
+  repositoryId: string
+): Promise<PaginatedResponse<AnalysisHistoryItem>> {
+  return requestJson<PaginatedResponse<AnalysisHistoryItem>>(
+    `/repositories/${repositoryId}/analysis/history`
+  );
+}
+
+export async function fetchRepositoryChanges(
+  repositoryId: string,
+  options?: { runId?: string; changeType?: string; limit?: number }
+): Promise<PaginatedResponse<FileChange>> {
+  const params = new URLSearchParams();
+  if (options?.runId) params.set('run_id', options.runId);
+  if (options?.changeType && options.changeType !== 'ALL') {
+    params.set('change_type', options.changeType);
+  }
+  params.set('limit', String(options?.limit ?? 200));
+  return requestJson<PaginatedResponse<FileChange>>(
+    `/repositories/${repositoryId}/changes?${params.toString()}`
+  );
+}
+
+export async function fetchAIStatus(): Promise<AIStatusResponse> {
+  return requestJson<AIStatusResponse>('/ai/status');
+}
+
+export async function fetchKnowledgeIndexStatus(
+  repositoryId: string
+): Promise<KnowledgeIndexStatus> {
+  return requestJson<KnowledgeIndexStatus>(`/repositories/${repositoryId}/ai/index`);
+}
+
+export async function buildKnowledgeIndex(
+  repositoryId: string,
+  force = false
+): Promise<KnowledgeIndexStatus> {
+  const query = force ? '?force=true' : '';
+  return requestJson<KnowledgeIndexStatus>(
+    `/repositories/${repositoryId}/ai/index${query}`,
+    { method: 'POST' }
+  );
+}
+
+export async function fetchConversations(
+  repositoryId: string
+): Promise<PaginatedResponse<Conversation>> {
+  return requestJson<PaginatedResponse<Conversation>>(
+    `/repositories/${repositoryId}/ai/conversations`
+  );
+}
+
+export async function fetchConversationMessages(
+  repositoryId: string,
+  conversationId: string
+): Promise<PaginatedResponse<ChatMessage>> {
+  return requestJson<PaginatedResponse<ChatMessage>>(
+    `/repositories/${repositoryId}/ai/conversations/${conversationId}/messages`
+  );
+}
+
+export async function sendRepositoryChat(
+  repositoryId: string,
+  question: string,
+  conversationId?: string | null
+): Promise<ChatResponse> {
+  return requestJson<ChatResponse>(`/repositories/${repositoryId}/ai/chat`, {
+    method: 'POST',
+    body: JSON.stringify({
+      question,
+      conversation_id: conversationId ?? null,
+    }),
+  });
 }

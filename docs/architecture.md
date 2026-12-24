@@ -45,3 +45,36 @@ Unknown `/api` and `/api/*` routes always return a JSON `404` error envelope rat
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL`, default current time |
 
 Index: `ix_repositories_created_at_id` on `(created_at DESC, id)`.
+
+---
+
+## Phase 3 Incremental Intelligence Workflow
+
+```mermaid
+flowchart TD
+    Trigger["POST /api/v1/repositories/{id}/incremental-analyze"] --> Lock{"Active run in progress?"}
+    Lock -- Yes --> Conflict["409 ANALYSIS_IN_PROGRESS"]
+    Lock -- No --> Fetch["Fetch GitHub commit SHA, tree, languages, README & bounded raw SHA-256s"]
+    Fetch --> Diff["Compare SnapshotFile SHA-256 hashes vs previous completed snapshot"]
+    Diff --> Unchanged["UNCHANGED: Reuse FileAnalysisResult"]
+    Diff --> Changed["ADDED / MODIFIED: Re-analyze source AST & affected manifests"]
+    Diff --> Deleted["DELETED: Remove from FileAnalysisResult"]
+    Unchanged --> Persist["Atomic DB Transaction: RepositorySnapshot, IncrementalAnalysisRun, FileChange, DependencyRelationship & updated Phase 2 summary"]
+    Changed --> Persist
+    Deleted --> Persist
+```
+
+---
+
+## Phase 4 Hybrid RAG Architecture
+
+```mermaid
+flowchart LR
+    Q["User Question"] --> API["FastAPI /ai/chat"]
+    API --> Ret["Hybrid Retriever (Vector Cosine + Keyword + Path + Symbol + Phase 2/3 Intelligence)"]
+    Ret --> Prompt["Bounded Prompt (Untrusted Repo Data Guard)"]
+    Prompt --> Provider["AIProvider Abstraction (GeminiProvider / google-genai)"]
+    Provider --> Resp["Grounded Answer + File/Line Citations + Saved Conversation"]
+```
+
+

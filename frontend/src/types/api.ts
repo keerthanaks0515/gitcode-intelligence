@@ -179,3 +179,123 @@ export interface PaginatedResponse<T> {
   items: T[];
   total: number;
 }
+
+export type ChangeType = 'ADDED' | 'MODIFIED' | 'DELETED' | 'UNCHANGED';
+
+export interface RepositorySnapshot {
+  id: string;
+  repository_id: string;
+  commit_sha: string | null;
+  branch_name: string;
+  file_count: number;
+  status: string;
+  analysis_version: string;
+  is_partial: boolean;
+  truncated_tree: boolean;
+  created_at: string;
+}
+
+export interface IncrementalAnalysisRun {
+  id: string;
+  repository_id: string;
+  snapshot_id: string | null;
+  previous_snapshot_id: string | null;
+  status: string;
+  added_count: number;
+  modified_count: number;
+  deleted_count: number;
+  unchanged_count: number;
+  renamed_count: number;
+  reused_files_count: number;
+  reanalyzed_files_count: number;
+  manifests_changed: boolean;
+  is_partial: boolean;
+  error_message: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface FileChange {
+  id: string;
+  run_id: string;
+  repository_id: string;
+  file_path: string;
+  previous_path: string | null;
+  change_type: ChangeType;
+  is_renamed: boolean;
+  old_sha256: string | null;
+  new_sha256: string | null;
+  affected_components: string[];
+  created_at: string;
+}
+
+export interface AnalysisHistoryItem {
+  run: IncrementalAnalysisRun;
+  snapshot: RepositorySnapshot | null;
+  previous_snapshot: RepositorySnapshot | null;
+}
+
+export interface AIStatusResponse {
+  ai_enabled: boolean;
+  configured: boolean;
+  provider: string;
+  llm_model: string;
+  embedding_provider: string;
+  embedding_model: string;
+  embedding_dimensions: number;
+  message: string;
+}
+
+export interface KnowledgeIndexStatus {
+  id?: string;
+  repository_id: string;
+  status: string;
+  embedding_provider: string | null;
+  embedding_model: string | null;
+  chunk_count: number;
+  embedded_chunk_count: number;
+  pending_chunk_count?: number;
+  processing_chunk_count?: number;
+  failed_chunk_count?: number;
+  reused_chunks_count: number;
+  pgvector_available: boolean;
+  error_message: string | null;
+  last_indexed_at: string | null;
+}
+
+export interface SourceReference {
+  file_path: string;
+  line_start: number;
+  line_end: number;
+  symbol_name: string | null;
+  heading: string | null;
+  language: string;
+  score: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  repository_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  sources: SourceReference[];
+  retrieval_mode: string | null;
+  model_name: string | null;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  repository_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatResponse {
+  conversation: Conversation;
+  user_message: ChatMessage;
+  assistant_message: ChatMessage;
+}

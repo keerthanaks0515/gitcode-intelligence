@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
 from dataclasses import dataclass
 from datetime import datetime
@@ -51,6 +52,7 @@ class GitHubRepoSnapshot:
     tree_entries: list[dict[str, Any]]
     tree_truncated: bool
     readme_text: str | None
+    commit_sha: str | None = None
 
 
 def _github_headers() -> dict[str, str]:
@@ -225,7 +227,23 @@ def fetch_repository_snapshot(raw_url: str) -> GitHubRepoSnapshot:
                 "Network error while retrieving repository file tree from GitHub."
             ) from exc
 
-        # 4. README (404 means repository has no README)
+        # 4. Latest commit SHA on default branch (non-fatal if empty repository)
+        commit_sha: str | None = None
+        try:
+            commit_resp = client.get(
+                f"{repo_base}/commits/{encoded_branch}",
+                headers=_github_headers(),
+            )
+            if commit_resp.status_code == 200:
+                commit_json = commit_resp.json()
+                if isinstance(commit_json, dict) and isinstance(commit_json.get("sha"), str):
+                    commit_sha = commit_json["sha"][:64]
+            elif commit_resp.status_code in {403, 429}:
+                _handle_github_error_status(commit_resp)
+        except (httpx.RequestError, httpx.TimeoutException, ValueError):
+            logger.info("Commit SHA lookup skipped due to non-fatal error.")
+
+        # 5. README (404 means repository has no README)
         readme_text: str | None = None
         try:
             readme_resp = client.get(f"{repo_base}/readme", headers=_github_headers())
@@ -262,22 +280,29 @@ def fetch_repository_snapshot(raw_url: str) -> GitHubRepoSnapshot:
         tree_entries=tree_entries,
         tree_truncated=tree_truncated,
         readme_text=readme_text,
+        commit_sha=commit_sha,
     )
 
 
-def fetch_raw_file_contents(
+def compute_sha256(raw_bytes: bytes) -> str:
+    """Compute deterministic SHA-256 hex digest of raw file bytes."""
+    return hashlib.sha256(raw_bytes).hexdigest()
+
+
+def fetch_raw_files_with_hashes(
     owner: str,
     repo: str,
     branch: str,
     file_paths: list[str],
-) -> dict[str, str]:
-    """Safely fetch bounded UTF-8 text files from raw.githubusercontent.com only."""
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Fetch bounded UTF-8 text files and return (contents_by_path, sha256_by_path)."""
     settings = get_settings()
     max_bytes = settings.analysis_max_file_bytes
     contents: dict[str, str] = {}
+    hashes: dict[str, str] = {}
 
     if not file_paths:
-        return contents
+        return contents, hashes
 
     encoded_owner = quote(owner, safe="")
     encoded_repo = quote(repo, safe="")
@@ -298,7 +323,7 @@ def fetch_raw_file_contents(
             raw_url = f"{GITHUB_RAW_BASE}/{encoded_owner}/{encoded_repo}/{encoded_branch}/{encoded_path}"
 
             try:
-                resp = client.get(raw_url, headers={"User-Agent": "GitCode-Intelligence/0.2"})
+                resp = client.get(raw_url, headers={"User-Agent": "GitCode-Intelligence/0.3"})
                 if resp.status_code != 200:
                     continue
                 raw_bytes = resp.content
@@ -306,9 +331,21 @@ def fetch_raw_file_contents(
                     continue
                 if b"\x00" in raw_bytes:
                     continue
+                hashes[clean_path] = compute_sha256(raw_bytes)
                 contents[clean_path] = raw_bytes.decode("utf-8", errors="replace")
             except (httpx.TimeoutException, httpx.RequestError):
                 logger.info("Skipped raw file fetch for %s due to network error.", clean_path)
                 continue
 
+    return contents, hashes
+
+
+def fetch_raw_file_contents(
+    owner: str,
+    repo: str,
+    branch: str,
+    file_paths: list[str],
+) -> dict[str, str]:
+    """Safely fetch bounded UTF-8 text files from raw.githubusercontent.com only."""
+    contents, _ = fetch_raw_files_with_hashes(owner, repo, branch, file_paths)
     return contents

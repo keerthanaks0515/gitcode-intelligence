@@ -5,7 +5,13 @@ import App from '../App';
 import * as api from '../lib/api';
 import { ApiError } from '../lib/api';
 import type {
+  AIStatusResponse,
+  AnalysisHistoryItem,
+  ChatResponse,
+  FileChange,
   GitHubRepositoryMetadata,
+  IncrementalAnalysisRun,
+  KnowledgeIndexStatus,
   Repository,
   RepositoryAnalysis,
 } from '../types/api';
@@ -26,6 +32,15 @@ vi.mock('../lib/api', async () => {
     fetchAnalysisTechnologies: vi.fn(),
     fetchAnalysisDependencies: vi.fn(),
     fetchAnalysisInsights: vi.fn(),
+    triggerIncrementalAnalysis: vi.fn(),
+    fetchAnalysisHistory: vi.fn(),
+    fetchRepositoryChanges: vi.fn(),
+    fetchAIStatus: vi.fn(),
+    fetchKnowledgeIndexStatus: vi.fn(),
+    buildKnowledgeIndex: vi.fn(),
+    fetchConversations: vi.fn(),
+    fetchConversationMessages: vi.fn(),
+    sendRepositoryChat: vi.fn(),
   };
 });
 
@@ -40,6 +55,14 @@ const mockedFetchAnalysisLanguages = vi.mocked(api.fetchAnalysisLanguages);
 const mockedFetchAnalysisTechnologies = vi.mocked(api.fetchAnalysisTechnologies);
 const mockedFetchAnalysisDependencies = vi.mocked(api.fetchAnalysisDependencies);
 const mockedFetchAnalysisInsights = vi.mocked(api.fetchAnalysisInsights);
+const mockedTriggerIncrementalAnalysis = vi.mocked(api.triggerIncrementalAnalysis);
+const mockedFetchAnalysisHistory = vi.mocked(api.fetchAnalysisHistory);
+const mockedFetchRepositoryChanges = vi.mocked(api.fetchRepositoryChanges);
+const mockedFetchAIStatus = vi.mocked(api.fetchAIStatus);
+const mockedFetchKnowledgeIndexStatus = vi.mocked(api.fetchKnowledgeIndexStatus);
+const mockedBuildKnowledgeIndex = vi.mocked(api.buildKnowledgeIndex);
+const mockedFetchConversations = vi.mocked(api.fetchConversations);
+const mockedSendRepositoryChat = vi.mocked(api.sendRepositoryChat);
 
 const sampleRepo: Repository = {
   id: '11111111-1111-1111-1111-111111111111',
@@ -352,6 +375,31 @@ describe('GitCode Intelligence App', () => {
       total: 1,
     });
     mockedFetchAnalysisInsights.mockResolvedValue({ items: [], total: 0 });
+    mockedFetchAnalysisHistory.mockResolvedValue({ items: [], total: 0 });
+    mockedFetchRepositoryChanges.mockResolvedValue({ items: [], total: 0 });
+    mockedFetchAIStatus.mockResolvedValue({
+      ai_enabled: false,
+      configured: false,
+      provider: 'gemini',
+      llm_model: 'gemini-3.5-flash-lite',
+      embedding_provider: 'gemini',
+      embedding_model: 'gemini-embedding-001',
+      embedding_dimensions: 768,
+      message: 'AI assistant is disabled (AI_ENABLED=false).',
+    });
+    mockedFetchKnowledgeIndexStatus.mockResolvedValue({
+      repository_id: sampleRepo.id,
+      status: 'not_indexed',
+      embedding_provider: null,
+      embedding_model: null,
+      chunk_count: 0,
+      embedded_chunk_count: 0,
+      reused_chunks_count: 0,
+      pgvector_available: false,
+      error_message: null,
+      last_indexed_at: null,
+    });
+    mockedFetchConversations.mockResolvedValue({ items: [], total: 0 });
 
     render(<App />);
     await screen.findByText('Hello-World');
@@ -395,6 +443,260 @@ describe('GitCode Intelligence App', () => {
     expect(await screen.findByText('Analysis Error')).toBeInTheDocument();
     expect(
       await screen.findByText('GitHub public API rate limit exceeded.')
+    ).toBeInTheDocument();
+  });
+
+  it('runs incremental analysis and filters detected file changes', async () => {
+    const user = userEvent.setup();
+    const mockRun: IncrementalAnalysisRun = {
+      id: 'run-1',
+      repository_id: sampleRepo.id,
+      snapshot_id: 'snap-2',
+      previous_snapshot_id: 'snap-1',
+      status: 'completed',
+      added_count: 1,
+      modified_count: 1,
+      deleted_count: 0,
+      unchanged_count: 1,
+      renamed_count: 0,
+      reused_files_count: 1,
+      reanalyzed_files_count: 2,
+      manifests_changed: false,
+      is_partial: false,
+      error_message: null,
+      started_at: '2026-12-24T10:00:00Z',
+      completed_at: '2026-12-24T10:00:02Z',
+      created_at: '2026-12-24T10:00:00Z',
+    };
+    const mockHistory: AnalysisHistoryItem[] = [
+      {
+        run: mockRun,
+        snapshot: {
+          id: 'snap-2',
+          repository_id: sampleRepo.id,
+          commit_sha: 'abcdef1234567890',
+          branch_name: 'main',
+          file_count: 3,
+          status: 'completed',
+          analysis_version: '3.0.0',
+          is_partial: false,
+          truncated_tree: false,
+          created_at: '2026-12-24T10:00:02Z',
+        },
+        previous_snapshot: null,
+      },
+    ];
+    const mockChanges: FileChange[] = [
+      {
+        id: 'c1',
+        run_id: 'run-1',
+        repository_id: sampleRepo.id,
+        file_path: 'src/new_file.py',
+        previous_path: null,
+        change_type: 'ADDED',
+        is_renamed: false,
+        old_sha256: null,
+        new_sha256: 'hash1',
+        affected_components: ['source_insights'],
+        created_at: '2026-12-24T10:00:02Z',
+      },
+      {
+        id: 'c2',
+        run_id: 'run-1',
+        repository_id: sampleRepo.id,
+        file_path: 'src/changed.py',
+        previous_path: null,
+        change_type: 'MODIFIED',
+        is_renamed: false,
+        old_sha256: 'old',
+        new_sha256: 'new',
+        affected_components: ['source_insights'],
+        created_at: '2026-12-24T10:00:02Z',
+      },
+    ];
+
+    mockedFetchRepositories.mockResolvedValue({ items: [sampleRepo], total: 1 });
+    mockedAnalyzeRepository.mockRejectedValue(new ApiError('Not run yet', 'NOT_FOUND', 404));
+    mockedTriggerIncrementalAnalysis.mockResolvedValue(mockRun);
+    mockedFetchAnalysisHistory.mockResolvedValue({ items: mockHistory, total: 1 });
+    mockedFetchRepositoryChanges.mockResolvedValue({ items: mockChanges, total: 2 });
+
+    render(<App />);
+    await screen.findByText('Hello-World');
+
+    // Select repository via Analyze button so IncrementalPanel appears
+    await user.click(screen.getByRole('button', { name: /^Analyze$/i }));
+    await screen.findByText(/Incremental Intelligence & Snapshot Diff/i);
+
+    await user.click(screen.getByRole('button', { name: /Create Initial Snapshot/i }));
+
+    expect(await screen.findByText('abcdef123456')).toBeInTheDocument();
+    expect(await screen.findByText('src/new_file.py')).toBeInTheDocument();
+    expect(await screen.findByText('src/changed.py')).toBeInTheDocument();
+
+    // Filter to Added only
+    await user.click(screen.getByRole('button', { name: /Added \(1\)/i }));
+    expect(screen.getByText('src/new_file.py')).toBeInTheDocument();
+    expect(screen.queryByText('src/changed.py')).not.toBeInTheDocument();
+  });
+
+  it('builds AI knowledge index and sends a RAG chat question with source citations', async () => {
+    const user = userEvent.setup();
+    const aiReady: AIStatusResponse = {
+      ai_enabled: true,
+      configured: true,
+      provider: 'gemini',
+      llm_model: 'gemini-3.5-flash-lite',
+      embedding_provider: 'gemini',
+      embedding_model: 'gemini-embedding-001',
+      embedding_dimensions: 768,
+      message: 'AI assistant ready (gemini: gemini-3.5-flash-lite).',
+    };
+    const indexReady: KnowledgeIndexStatus = {
+      id: 'idx-1',
+      repository_id: sampleRepo.id,
+      status: 'ready',
+      embedding_provider: 'gemini',
+      embedding_model: 'gemini-embedding-001',
+      chunk_count: 4,
+      embedded_chunk_count: 4,
+      reused_chunks_count: 0,
+      pgvector_available: true,
+      error_message: null,
+      last_indexed_at: '2026-12-24T11:30:00Z',
+    };
+    const chatRes: ChatResponse = {
+      conversation: {
+        id: 'conv-1',
+        repository_id: sampleRepo.id,
+        title: 'What is the purpose of this repository?',
+        created_at: '2026-12-24T11:31:00Z',
+        updated_at: '2026-12-24T11:31:00Z',
+      },
+      user_message: {
+        id: 'm1',
+        conversation_id: 'conv-1',
+        repository_id: sampleRepo.id,
+        role: 'user',
+        content: 'What is the purpose of this repository?',
+        sources: [],
+        retrieval_mode: null,
+        model_name: null,
+        created_at: '2026-12-24T11:31:00Z',
+      },
+      assistant_message: {
+        id: 'm2',
+        conversation_id: 'conv-1',
+        repository_id: sampleRepo.id,
+        role: 'assistant',
+        content: 'It provides repository intelligence based on README.md:L1-L10.',
+        sources: [
+          {
+            file_path: 'README.md',
+            line_start: 1,
+            line_end: 10,
+            symbol_name: null,
+            heading: 'Overview',
+            language: 'Markdown',
+            score: 2.5,
+          },
+        ],
+        retrieval_mode: 'hybrid_vector_and_keyword',
+        model_name: 'gemini-3.5-flash-lite',
+        created_at: '2026-12-24T11:31:01Z',
+      },
+    };
+
+    mockedFetchRepositories.mockResolvedValue({ items: [sampleRepo], total: 1 });
+    mockedAnalyzeRepository.mockRejectedValue(new ApiError('Not run yet', 'NOT_FOUND', 404));
+    mockedFetchAIStatus.mockResolvedValue(aiReady);
+    mockedFetchKnowledgeIndexStatus.mockResolvedValue({
+      repository_id: sampleRepo.id,
+      status: 'not_indexed',
+      embedding_provider: null,
+      embedding_model: null,
+      chunk_count: 0,
+      embedded_chunk_count: 0,
+      reused_chunks_count: 0,
+      pgvector_available: false,
+      error_message: null,
+      last_indexed_at: null,
+    });
+    mockedBuildKnowledgeIndex.mockResolvedValue(indexReady);
+    mockedFetchConversations
+      .mockResolvedValueOnce({ items: [], total: 0 })
+      .mockResolvedValueOnce({ items: [chatRes.conversation], total: 1 });
+    mockedSendRepositoryChat.mockResolvedValue(chatRes);
+
+    render(<App />);
+    await screen.findByText('Hello-World');
+
+    await user.click(screen.getByRole('button', { name: /^Analyze$/i }));
+    await screen.findByText(/AI Repository Assistant \(RAG\)/i);
+
+    await user.click(screen.getByRole('button', { name: /Build AI Index/i }));
+    expect(await screen.findByText('ready')).toBeInTheDocument();
+
+    await user.type(
+      screen.getByLabelText(/Ask AI about repository/i),
+      'What is the purpose of this repository?'
+    );
+    await user.click(screen.getByRole('button', { name: /^Ask$/i }));
+
+    expect(
+      await screen.findByText(/It provides repository intelligence based on README\.md:L1-L10\./i)
+    ).toBeInTheDocument();
+    expect((await screen.findAllByText(/README\.md:L1-L10/i)).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('displays partial embedding progress, failed/pending counts, and Resume Indexing button on rate limit', async () => {
+    const user = userEvent.setup();
+    const partialIndex: KnowledgeIndexStatus = {
+      id: 'idx-partial',
+      repository_id: sampleRepo.id,
+      status: 'partial',
+      embedding_provider: 'gemini',
+      embedding_model: 'gemini-embedding-001',
+      chunk_count: 10,
+      embedded_chunk_count: 4,
+      pending_chunk_count: 4,
+      processing_chunk_count: 0,
+      failed_chunk_count: 2,
+      reused_chunks_count: 0,
+      pgvector_available: true,
+      error_message: 'Gemini API rate limit or quota exceeded. Please wait and resume indexing.',
+      last_indexed_at: '2026-12-24T12:00:00Z',
+    };
+
+    mockedFetchRepositories.mockResolvedValue({ items: [sampleRepo], total: 1 });
+    mockedAnalyzeRepository.mockRejectedValue(new ApiError('Not run yet', 'NOT_FOUND', 404));
+    mockedFetchAIStatus.mockResolvedValue({
+      ai_enabled: true,
+      configured: true,
+      provider: 'gemini',
+      llm_model: 'gemini-3.5-flash-lite',
+      embedding_provider: 'gemini',
+      embedding_model: 'gemini-embedding-001',
+      embedding_dimensions: 768,
+      message: 'AI assistant ready.',
+    });
+    mockedFetchKnowledgeIndexStatus.mockResolvedValue(partialIndex);
+    mockedFetchConversations.mockResolvedValue({ items: [], total: 0 });
+
+    render(<App />);
+    await screen.findByText('Hello-World');
+    await user.click(screen.getByRole('button', { name: /^Analyze$/i }));
+
+    expect(await screen.findByText('partial')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40');
+    expect(screen.getByText('Completed: 4')).toBeInTheDocument();
+    expect(screen.getByText('Pending: 4')).toBeInTheDocument();
+    expect(screen.getByText('Failed: 2')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Resume Indexing/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Gemini API rate limit or quota exceeded/i)
     ).toBeInTheDocument();
   });
 });

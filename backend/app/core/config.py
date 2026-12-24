@@ -77,6 +77,10 @@ def _parse_cors_origins(raw: str | None) -> list[str]:
     return origins
 
 
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
+
+
 class Settings(BaseModel):
     """Validated runtime settings sourced from environment variables."""
 
@@ -93,6 +97,24 @@ class Settings(BaseModel):
     analysis_max_files: int = Field(default=500, ge=10, le=5000)
     analysis_max_file_bytes: int = Field(default=200000, ge=1024, le=1000000)
     analysis_max_inspected_files: int = Field(default=25, ge=1, le=100)
+    ai_enabled: bool = Field(default=False)
+    ai_provider: str = Field(default="gemini")
+    gemini_api_key: str = Field(default="")
+    gemini_model: str = Field(default=DEFAULT_GEMINI_MODEL)
+    embedding_provider: str = Field(default="gemini")
+    embedding_model: str = Field(default=DEFAULT_EMBEDDING_MODEL)
+    embedding_dimensions: int = Field(default=768, ge=64, le=3072)
+    ai_request_timeout: float = Field(default=30.0, ge=1.0, le=120.0)
+    ai_max_output_tokens: int = Field(default=1024, ge=64, le=8192)
+    ai_chunk_size: int = Field(default=1500, ge=200, le=8000)
+    ai_chunk_overlap: int = Field(default=200, ge=0, le=1000)
+    ai_top_k: int = Field(default=8, ge=1, le=30)
+    ai_max_context_chars: int = Field(default=16000, ge=1000, le=100000)
+    ai_embedding_rpm_limit: int = Field(default=50, ge=1, le=600)
+    ai_embedding_max_concurrency: int = Field(default=1, ge=1, le=10)
+    ai_embedding_retry_max_attempts: int = Field(default=5, ge=1, le=10)
+    ai_embedding_retry_base_seconds: float = Field(default=2.0, ge=0.1, le=60.0)
+    ai_embedding_batch_size: int = Field(default=20, ge=1, le=100)
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -144,4 +166,22 @@ def get_settings() -> Settings:
         analysis_max_files=int(os.getenv("ANALYSIS_MAX_FILES", "500")),
         analysis_max_file_bytes=int(os.getenv("ANALYSIS_MAX_FILE_BYTES", "200000")),
         analysis_max_inspected_files=int(os.getenv("ANALYSIS_MAX_INSPECTED_FILES", "25")),
+        ai_enabled=_parse_bool(os.getenv("AI_ENABLED"), default=False),
+        ai_provider=os.getenv("AI_PROVIDER", "gemini").strip().lower(),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip(),
+        embedding_provider=os.getenv("EMBEDDING_PROVIDER", "gemini").strip().lower(),
+        embedding_model=os.getenv("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL).strip(),
+        embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "768")),
+        ai_request_timeout=float(os.getenv("AI_REQUEST_TIMEOUT", "30.0")),
+        ai_max_output_tokens=int(os.getenv("AI_MAX_OUTPUT_TOKENS", "1024")),
+        ai_chunk_size=int(os.getenv("AI_CHUNK_SIZE", "1500")),
+        ai_chunk_overlap=int(os.getenv("AI_CHUNK_OVERLAP", "200")),
+        ai_top_k=int(os.getenv("AI_TOP_K", "8")),
+        ai_max_context_chars=int(os.getenv("AI_MAX_CONTEXT_CHARS", "16000")),
+        ai_embedding_rpm_limit=int(os.getenv("AI_EMBEDDING_RPM_LIMIT", "50")),
+        ai_embedding_max_concurrency=int(os.getenv("AI_EMBEDDING_MAX_CONCURRENCY", "1")),
+        ai_embedding_retry_max_attempts=int(os.getenv("AI_EMBEDDING_RETRY_MAX_ATTEMPTS", "5")),
+        ai_embedding_retry_base_seconds=float(os.getenv("AI_EMBEDDING_RETRY_BASE_SECONDS", "2.0")),
+        ai_embedding_batch_size=int(os.getenv("AI_EMBEDDING_BATCH_SIZE", "20")),
     )

@@ -4,6 +4,8 @@ AI-Powered Git Repository Analysis and Incremental Code Intelligence Platform.
 
 - **Phase 1:** Modular monolith foundation (React 18 + TypeScript + Vite + Tailwind CSS, FastAPI + SQLAlchemy 2 + PostgreSQL 16 + Alembic, Docker Compose, Replit, GitHub Actions CI).
 - **Phase 2:** Complete GitHub Public Repository Integration & Intelligence Engine (unauthenticated GitHub REST API, recursive file-tree analysis, language byte/file analytics, evidence-based technology detection, dependency manifest parsing, deterministic README extraction, safe static source-file inspection, and PostgreSQL persistence).
+- **Phase 3:** Incremental Repository Intelligence (commit-SHA snapshots, deterministic SHA-256 file hashing, `ADDED` / `MODIFIED` / `DELETED` / `UNCHANGED` + rename detection, selective re-analysis & unchanged result reuse, dependency impact relationships, analysis run history, and Change Explorer UI).
+- **Phase 4:** AI-Powered Repository Intelligence (provider abstraction with Google `google-genai` `GeminiProvider`, semantic AST/Markdown chunking, reusable embeddings, hybrid vector + keyword + symbol + dependency retrieval, prompt-injection-safe RAG Q&A with file/line citations, and per-repository conversations).
 
 > **Scope & Security Boundaries:**
 > - **Public GitHub repositories only (`https://github.com/{owner}/{repo}`).** Private repository authentication / Personal Access Tokens are **not** implemented yet.
@@ -53,6 +55,24 @@ AI-Powered Git Repository Analysis and Incremental Code Intelligence Platform.
 - `GET /api/v1/repositories/{repository_id}/technologies` — Detected technologies with file evidence
 - `GET /api/v1/repositories/{repository_id}/dependencies` — Searchable/paginated dependencies (`search`, `ecosystem`)
 - `GET /api/v1/repositories/{repository_id}/insights` — Paginated static source-code insights
+
+### Phase 3 (Incremental Intelligence)
+- `POST /api/v1/repositories/{repository_id}/incremental-analyze` — Fetch latest snapshot, compare SHA-256 hashes, reuse unchanged analysis, selectively re-analyze changed files
+- `GET /api/v1/repositories/{repository_id}/snapshots` — List repository snapshots
+- `GET /api/v1/repositories/{repository_id}/snapshots/{snapshot_id}` — Snapshot metadata and per-file SHA-256 hashes
+- `GET /api/v1/repositories/{repository_id}/changes` — List detected file changes (`run_id`, `change_type`, pagination)
+- `GET /api/v1/repositories/{repository_id}/changes/summary` — Latest incremental diff summary
+- `GET /api/v1/repositories/{repository_id}/analysis/history` — Analysis runs linked to current & previous snapshots
+- `GET /api/v1/repositories/{repository_id}/analysis/runs` — List incremental analysis runs
+- `GET /api/v1/repositories/{repository_id}/analysis/runs/{run_id}` — Get a single incremental analysis run
+
+### Phase 4 (AI Repository Assistant & RAG)
+- `GET /api/v1/ai/status` — AI provider & embedding configuration status (no secrets exposed)
+- `POST /api/v1/repositories/{repository_id}/ai/index` — Build or refresh semantic chunks & embeddings (`?force=true` supported)
+- `GET /api/v1/repositories/{repository_id}/ai/index` — Knowledge index status
+- `GET /api/v1/repositories/{repository_id}/ai/conversations` — List conversations for a repository
+- `GET /api/v1/repositories/{repository_id}/ai/conversations/{conversation_id}/messages` — List messages in a conversation
+- `POST /api/v1/repositories/{repository_id}/ai/chat` — Ask natural-language questions grounded in retrieved repository evidence
 
 ---
 
