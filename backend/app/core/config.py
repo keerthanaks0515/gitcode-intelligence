@@ -1,0 +1,147 @@
+"""Environment-driven application configuration."""
+
+from __future__ import annotations
+
+import json
+import os
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field, field_validator
+
+# Load backend/.env for local non-Docker development without overriding real env vars.
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+_ENV_FILE = _BACKEND_DIR / ".env"
+if _ENV_FILE.exists():
+    load_dotenv(dotenv_path=_ENV_FILE, override=False)
+
+
+def normalize_database_url(raw_url: str) -> str:
+    """Convert postgresql:// or postgres:// URLs to postgresql+psycopg:// preserving query params."""
+    url = raw_url.strip()
+    if not url:
+        return ""
+    parsed = urlparse(url)
+    scheme = parsed.scheme.lower()
+    if scheme in {"postgres", "postgresql"}:
+        # Preserve host, port, path, and query parameters (such as sslmode=require).
+        query = urlencode(parse_qsl(parsed.query, keep_blank_values=True))
+        return urlunparse(
+            ("postgresql+psycopg", parsed.netloc, parsed.path, parsed.params, query, parsed.fragment)
+        )
+    return url
+
+
+def database_identity(raw_url: str) -> tuple[str, str, int | None, str]:
+    """Return a non-secret identity tuple (dialect, host, port, db_name) for safety comparisons."""
+    normalized = normalize_database_url(raw_url)
+    parsed = urlparse(normalized)
+    dialect = parsed.scheme.split("+")[0].lower()
+    host = (parsed.hostname or "").lower()
+    port = parsed.port
+    if dialect == "postgresql" and port is None:
+        port = 5432
+    db_path = parsed.path.strip("/").lower()
+    return (dialect, host, port, db_path)
+
+
+def _parse_bool(raw: str | None, *, default: bool) -> bool:
+    if raw is None or not raw.strip():
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError("Boolean environment value must be one of true/false/1/0/yes/no/on/off.")
+
+
+def _parse_cors_origins(raw: str | None) -> list[str]:
+    if not raw or not raw.strip():
+        return [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
+    value = raw.strip()
+    if value.startswith("["):
+        parsed = json.loads(value)
+        if not isinstance(parsed, list):
+            raise ValueError("CORS_ORIGINS JSON value must be a list of origin strings.")
+        origins = [str(item).strip() for item in parsed if str(item).strip()]
+    else:
+        origins = [origin.strip() for origin in value.split(",") if origin.strip()]
+    if "*" in origins:
+        raise ValueError("Wildcard '*' is not allowed in CORS_ORIGINS; specify explicit origins.")
+    return origins
+
+
+class Settings(BaseModel):
+    """Validated runtime settings sourced from environment variables."""
+
+    app_name: str = Field(default="GitCode Intelligence")
+    app_env: str = Field(default="development")
+    log_level: str = Field(default="INFO")
+    api_v1_prefix: str = Field(default="/api/v1")
+    database_url: str = Field(default="")
+    test_database_url: str = Field(default="")
+    cors_origins: list[str] = Field(default_factory=list)
+    writes_enabled: bool = Field(default=False)
+    static_dir: str = Field(default="")
+    github_api_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
+    analysis_max_files: int = Field(default=500, ge=10, le=5000)
+    analysis_max_file_bytes: int = Field(default=200000, ge=1024, le=1000000)
+    analysis_max_inspected_files: int = Field(default=25, ge=1, le=100)
+
+    @field_validator("api_v1_prefix")
+    @classmethod
+    def validate_prefix(cls, value: str) -> str:
+        prefix = value.strip().rstrip("/")
+        if not prefix.startswith("/"):
+            raise ValueError("API_V1_PREFIX must start with '/'.")
+        return prefix
+
+    @field_validator("database_url", "test_database_url")
+    @classmethod
+    def validate_database_url(cls, value: str) -> str:
+        return normalize_database_url(value) if value else ""
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() in {"prod", "production"}
+
+    @property
+    def is_database_configured(self) -> bool:
+        return bool(self.database_url.strip())
+
+    @property
+    def resolved_static_dir(self) -> Path | None:
+        if not self.static_dir.strip():
+            return None
+        return Path(self.static_dir.strip()).resolve()
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached application settings loaded from environment variables."""
+    app_env = os.getenv("APP_ENV", "development").strip()
+    is_prod = app_env.lower() in {"prod", "production"}
+    # WRITES_ENABLED strictly defaults to False in production.
+    default_writes = not is_prod
+
+    return Settings(
+        app_name=os.getenv("APP_NAME", "GitCode Intelligence"),
+        app_env=app_env,
+        log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
+        api_v1_prefix=os.getenv("API_V1_PREFIX", "/api/v1"),
+        database_url=os.getenv("DATABASE_URL", ""),
+        test_database_url=os.getenv("TEST_DATABASE_URL", ""),
+        cors_origins=_parse_cors_origins(os.getenv("CORS_ORIGINS")),
+        writes_enabled=_parse_bool(os.getenv("WRITES_ENABLED"), default=default_writes),
+        static_dir=os.getenv("STATIC_DIR", ""),
+        github_api_timeout_seconds=float(os.getenv("GITHUB_API_TIMEOUT_SECONDS", "15.0")),
+        analysis_max_files=int(os.getenv("ANALYSIS_MAX_FILES", "500")),
+        analysis_max_file_bytes=int(os.getenv("ANALYSIS_MAX_FILE_BYTES", "200000")),
+        analysis_max_inspected_files=int(os.getenv("ANALYSIS_MAX_INSPECTED_FILES", "25")),
+    )

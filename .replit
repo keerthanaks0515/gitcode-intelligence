@@ -1,0 +1,33 @@
+# =============================================================================
+# GitCode Intelligence — Replit Configuration
+# =============================================================================
+# Replit runs the production modular monolith on a single externally exposed
+# port (FastAPI serving both /api/v1/* and the built React SPA from STATIC_DIR).
+#
+# IMPORTANT:
+# - Configure DATABASE_URL, CORS_ORIGINS, and WRITES_ENABLED in Replit Secrets
+#   (Tools -> Secrets). Use separate development and production databases.
+# - Do NOT run `alembic upgrade head` automatically during startup or build in
+#   production. Inspect generated SQL first using:
+#       cd backend && alembic upgrade head --sql
+#   and apply production migrations intentionally after review.
+
+run = ["sh", "-c", "cd backend && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+entrypoint = "backend/app/main.py"
+
+modules = ["python-3.12", "nodejs-22", "postgresql-16"]
+
+[env]
+APP_ENV = "development"
+LOG_LEVEL = "INFO"
+STATIC_DIR = "frontend/dist"
+WRITES_ENABLED = "false"
+
+[deployment]
+build = ["sh", "-c", "cd frontend && npm ci && npm run build && cd ../backend && pip install -r requirements.txt"]
+run = ["sh", "-c", "cd backend && APP_ENV=production STATIC_DIR=../frontend/dist exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+deploymentTarget = "cloudrun"
+
+[[ports]]
+localPort = 8000
+externalPort = 80

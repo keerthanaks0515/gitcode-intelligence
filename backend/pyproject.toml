@@ -1,0 +1,13 @@
+[project]
+name = "gitcode-intelligence-backend"
+version = "0.1.0"
+description = "Phase 1 FastAPI backend for GitCode Intelligence"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v --tb=short"
+filterwarnings = [
+    "ignore::DeprecationWarning:pydantic.*",
+]
