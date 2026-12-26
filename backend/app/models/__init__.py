@@ -28,6 +28,10 @@ from app.models.incremental import (
     RepositorySnapshot,
     SnapshotFile,
 )
+from app.models.quality import (
+    RepositoryQualityFinding,
+    RepositoryQualityRun,
+)
 from app.models.repository import Repository
 
 __all__ = [
@@ -48,6 +52,8 @@ __all__ = [
     "RepositoryKnowledgeIndex",
     "RepositoryLanguage",
     "RepositoryMessage",
+    "RepositoryQualityFinding",
+    "RepositoryQualityRun",
     "RepositorySnapshot",
     "RepositorySymbol",
     "RepositoryTechnology",
