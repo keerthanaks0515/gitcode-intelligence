@@ -118,6 +118,12 @@ class Settings(BaseModel):
     graph_max_files: int = Field(default=80, ge=5, le=500)
     graph_max_nodes: int = Field(default=1000, ge=50, le=5000)
     graph_max_edges: int = Field(default=2500, ge=50, le=10000)
+    quality_max_files: int = Field(default=100, ge=1, le=1000)
+    quality_ruff_timeout_seconds: float = Field(default=30.0, ge=1.0, le=180.0)
+    quality_cc_high_threshold: int = Field(default=21, ge=2, le=200)
+    quality_cc_medium_threshold: int = Field(default=11, ge=1, le=100)
+    quality_mi_high_threshold: float = Field(default=20.0, ge=0.0, le=100.0)
+    quality_mi_medium_threshold: float = Field(default=50.0, ge=0.0, le=100.0)
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -190,4 +196,10 @@ def get_settings() -> Settings:
         graph_max_files=int(os.getenv("GRAPH_MAX_FILES", "80")),
         graph_max_nodes=int(os.getenv("GRAPH_MAX_NODES", "1000")),
         graph_max_edges=int(os.getenv("GRAPH_MAX_EDGES", "2500")),
+        quality_max_files=int(os.getenv("QUALITY_MAX_FILES", "100")),
+        quality_ruff_timeout_seconds=float(os.getenv("QUALITY_RUFF_TIMEOUT_SECONDS", "30")),
+        quality_cc_high_threshold=int(os.getenv("QUALITY_CC_HIGH_THRESHOLD", "21")),
+        quality_cc_medium_threshold=int(os.getenv("QUALITY_CC_MEDIUM_THRESHOLD", "11")),
+        quality_mi_high_threshold=float(os.getenv("QUALITY_MI_HIGH_THRESHOLD", "20")),
+        quality_mi_medium_threshold=float(os.getenv("QUALITY_MI_MEDIUM_THRESHOLD", "50")),
     )

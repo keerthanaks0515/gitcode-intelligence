@@ -31,6 +31,14 @@ QualitySeverity = Literal[
     "info",
 ]
 
+QualityFileMetricSort = Literal[
+    "file_path",
+    "complexity",
+    "maintainability",
+    "loc",
+    "ruff_errors",
+]
+
 
 class QualityRunCreate(BaseModel):
     """Request payload for starting a quality analysis run (strictly no unknown fields)."""
@@ -52,6 +60,11 @@ class QualityRunResponse(BaseModel):
     error_code: str | None = None
     error_message: str | None = None
     partial: bool = False
+    reused_files_count: int = 0
+    reanalyzed_files_count: int = 0
+    skipped_files_count: int = 0
+    failed_files_count: int = 0
+    analyzer_versions: dict[str, str] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
 
@@ -115,4 +128,41 @@ class QualityStatusResponse(BaseModel):
     has_runs: bool = False
     latest_run: QualityRunSummary | None = None
     analyzers_registered: int = 0
+    analyzer_versions: dict[str, str] = Field(default_factory=dict)
     message: str
+
+
+class QualityFileMetricResponse(BaseModel):
+    """Per-file quantitative code quality metrics."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    repository_id: UUID
+    run_id: UUID
+    file_path: str
+    language: str
+    content_sha256: str
+    loc: int | None = None
+    lloc: int | None = None
+    sloc: int | None = None
+    functions_count: int | None = None
+    classes_count: int | None = None
+    cyclomatic_complexity_total: int | None = None
+    cyclomatic_complexity_max: int | None = None
+    complexity_grade: str | None = None
+    maintainability_index: float | None = None
+    ruff_error_count: int | None = None
+    ruff_warning_count: int | None = None
+    radon_version: str | None = None
+    ruff_version: str | None = None
+    analyzed_at: datetime
+
+
+class QualityFileMetricsResponse(BaseModel):
+    """Paginated per-file quality metrics response."""
+
+    items: list[QualityFileMetricResponse] = Field(default_factory=list)
+    total: int = 0
+    limit: int = 50
+    offset: int = 0

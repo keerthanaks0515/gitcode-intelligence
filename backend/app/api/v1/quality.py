@@ -10,6 +10,9 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.schemas.quality import (
     QualityCategory,
+    QualityFileMetricResponse,
+    QualityFileMetricSort,
+    QualityFileMetricsResponse,
     QualityFindingResponse,
     QualityFindingsResponse,
     QualityRunCreate,
@@ -27,15 +30,16 @@ router = APIRouter(prefix="/repositories/{repository_id}", tags=["Quality Analys
     "/quality/analyze",
     response_model=QualityRunResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Create a quality analysis run (Phase 6.1 foundation)",
+    summary="Run code quality analysis (Radon + Ruff) with incremental reuse",
 )
 def trigger_quality_analysis(
     repository_id: UUID,
+    force: bool = Query(default=False, description="Bypass SHA-256 cache and reanalyze all files"),
     _payload: QualityRunCreate | None = None,
     db: Session = Depends(get_db),
 ) -> QualityRunResponse:
-    """Validate repository, enforce WRITES_ENABLED, and create a quality run honestly."""
-    run = quality_service.trigger_quality_analysis(db, repository_id)
+    """Validate repository, enforce WRITES_ENABLED, and execute Radon + Ruff analysis."""
+    run = quality_service.trigger_quality_analysis(db, repository_id, force=force)
     return QualityRunResponse.model_validate(run)
 
 
@@ -122,3 +126,34 @@ def get_quality_run(
 ) -> QualityRunResponse:
     run = quality_service.get_quality_run(db, repository_id, run_id)
     return QualityRunResponse.model_validate(run)
+
+
+@router.get(
+    "/quality/metrics/files",
+    response_model=QualityFileMetricsResponse,
+    summary="List paginated per-file quality metrics",
+)
+def list_quality_file_metrics(
+    repository_id: UUID,
+    run_id: UUID | None = Query(default=None),
+    file_path: str | None = Query(default=None, max_length=1000),
+    sort_by: QualityFileMetricSort = Query(default="file_path"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> QualityFileMetricsResponse:
+    items, total = quality_service.get_quality_file_metrics(
+        db,
+        repository_id,
+        run_id=run_id,
+        file_path=file_path,
+        sort_by=sort_by,
+        limit=limit,
+        offset=offset,
+    )
+    return QualityFileMetricsResponse(
+        items=[QualityFileMetricResponse.model_validate(item) for item in items],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )

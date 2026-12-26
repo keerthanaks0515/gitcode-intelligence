@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models.quality import (
     QUALITY_CATEGORIES,
     QUALITY_SEVERITIES,
+    RepositoryQualityFileMetric,
     RepositoryQualityFinding,
     RepositoryQualityRun,
 )
@@ -64,6 +65,25 @@ def fetch_latest_quality_run(
     return db.scalar(
         select(RepositoryQualityRun)
         .where(RepositoryQualityRun.repository_id == repository_id)
+        .order_by(
+            RepositoryQualityRun.created_at.desc(),
+            RepositoryQualityRun.id.desc(),
+        )
+        .limit(1)
+    )
+
+
+def fetch_latest_completed_quality_run(
+    db: Session,
+    repository_id: UUID,
+) -> RepositoryQualityRun | None:
+    """Return the most recent completed (or completed_with_warnings) run for cache reuse."""
+    return db.scalar(
+        select(RepositoryQualityRun)
+        .where(
+            RepositoryQualityRun.repository_id == repository_id,
+            RepositoryQualityRun.status.in_(["completed", "completed_with_warnings"]),
+        )
         .order_by(
             RepositoryQualityRun.created_at.desc(),
             RepositoryQualityRun.id.desc(),
@@ -133,6 +153,11 @@ def complete_quality_run(
     partial: bool = False,
     error_code: str | None = None,
     error_message: str | None = None,
+    reused_files_count: int | None = None,
+    reanalyzed_files_count: int | None = None,
+    skipped_files_count: int | None = None,
+    failed_files_count: int | None = None,
+    analyzer_versions: dict | None = None,
 ) -> RepositoryQualityRun | None:
     """Finalize a quality run as completed or completed_with_warnings."""
     run = fetch_quality_run_by_id(db, repository_id, run_id)
@@ -144,6 +169,16 @@ def complete_quality_run(
     run.partial = partial
     run.error_code = error_code
     run.error_message = error_message
+    if reused_files_count is not None:
+        run.reused_files_count = reused_files_count
+    if reanalyzed_files_count is not None:
+        run.reanalyzed_files_count = reanalyzed_files_count
+    if skipped_files_count is not None:
+        run.skipped_files_count = skipped_files_count
+    if failed_files_count is not None:
+        run.failed_files_count = failed_files_count
+    if analyzer_versions is not None:
+        run.analyzer_versions = analyzer_versions
     if duration_ms is not None:
         run.duration_ms = max(0, duration_ms)
     elif run.started_at is not None:
@@ -284,3 +319,64 @@ def count_findings_by_category(
     for cat, cnt in rows:
         counts[str(cat)] = int(cnt)
     return counts
+
+
+def save_file_metrics(
+    db: Session,
+    repository_id: UUID,
+    run_id: UUID,
+    metrics: Sequence[RepositoryQualityFileMetric],
+) -> list[RepositoryQualityFileMetric]:
+    """Persist per-file quality metrics inside a single transaction."""
+    if not metrics:
+        return []
+    for item in metrics:
+        if item.repository_id != repository_id or item.run_id != run_id:
+            raise ValueError("File metric repository_id and run_id must match the target run.")
+    try:
+        db.add_all(metrics)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return list(metrics)
+
+
+def list_file_metrics(
+    db: Session,
+    repository_id: UUID,
+    *,
+    run_id: UUID | None = None,
+    file_path: str | None = None,
+    sort_by: str = "file_path",
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[RepositoryQualityFileMetric], int]:
+    """Query paginated per-file metrics strictly scoped to repository_id."""
+    filters = [RepositoryQualityFileMetric.repository_id == repository_id]
+    if run_id is not None:
+        filters.append(RepositoryQualityFileMetric.run_id == run_id)
+    if file_path is not None:
+        filters.append(RepositoryQualityFileMetric.file_path == file_path)
+
+    sort_map = {
+        "file_path": RepositoryQualityFileMetric.file_path.asc(),
+        "complexity": RepositoryQualityFileMetric.cyclomatic_complexity_max.desc(),
+        "maintainability": RepositoryQualityFileMetric.maintainability_index.asc(),
+        "loc": RepositoryQualityFileMetric.loc.desc(),
+        "ruff_errors": RepositoryQualityFileMetric.ruff_error_count.desc(),
+    }
+    order_clause = sort_map.get(sort_by, RepositoryQualityFileMetric.file_path.asc())
+
+    total = (
+        db.scalar(select(func.count()).select_from(RepositoryQualityFileMetric).where(*filters))
+        or 0
+    )
+    rows = db.scalars(
+        select(RepositoryQualityFileMetric)
+        .where(*filters)
+        .order_by(order_clause, RepositoryQualityFileMetric.file_path.asc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return list(rows), int(total)

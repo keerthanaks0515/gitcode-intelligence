@@ -11,14 +11,34 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
 from app.data import quality_store
+from app.models.analysis import RepositoryAnalysis
 from app.models.quality import RepositoryQualityFinding
+from app.services import github_service
 from app.services.quality.quality_service import sanitize_error_message
 
 
-def _create_repo(client: TestClient, url: str = "https://github.com/octocat/quality-demo") -> str:
+def _create_repo(
+    client: TestClient,
+    url: str = "https://github.com/octocat/quality-demo",
+) -> str:
     resp = client.post("/api/v1/repositories", json={"url": url})
     assert resp.status_code == 201
     return resp.json()["id"]
+
+
+def _seed_completed_analysis(session_factory: sessionmaker, repo_id: str) -> None:
+    with session_factory() as db:
+        db.add(
+            RepositoryAnalysis(
+                repository_id=UUID(repo_id),
+                status="completed",
+                default_branch="main",
+                total_files=0,
+                total_folders=0,
+                is_partial=False,
+            )
+        )
+        db.commit()
 
 
 def _seed_findings(
@@ -115,7 +135,7 @@ def test_empty_quality_and_findings_state(client: TestClient):
     assert body["repository_id"] == repo_id
     assert body["has_runs"] is False
     assert body["latest_run"] is None
-    assert body["analyzers_registered"] == 0
+    assert body["analyzers_registered"] == 2
     assert "score" not in body
 
     findings_resp = client.get(f"/api/v1/repositories/{repo_id}/quality/findings")
@@ -127,23 +147,33 @@ def test_empty_quality_and_findings_state(client: TestClient):
     assert runs_resp.json() == {"items": [], "total": 0, "limit": 20, "offset": 0}
 
 
-def test_create_retrieve_and_no_fabricated_findings_or_scores(client: TestClient):
+def test_create_retrieve_and_no_fabricated_findings_or_scores(
+    client: TestClient,
+    session_factory: sessionmaker,
+    monkeypatch: pytest.MonkeyPatch,
+):
     repo_id = _create_repo(client)
+    _seed_completed_analysis(session_factory, repo_id)
+    monkeypatch.setattr(
+        github_service,
+        "fetch_raw_files_with_hashes",
+        lambda _o, _n, _b, _p: ({}, {}),
+    )
 
     create_resp = client.post(f"/api/v1/repositories/{repo_id}/quality/analyze")
     assert create_resp.status_code == 201
     run = create_resp.json()
     assert run["repository_id"] == repo_id
-    assert run["status"] == "completed_with_warnings"
-    assert run["partial"] is True
-    assert run["error_code"] == "NO_ANALYZERS_REGISTERED"
+    assert run["status"] == "completed"
+    assert run["partial"] is False
+    assert run["reanalyzed_files_count"] == 0
+    assert run["reused_files_count"] == 0
     assert run["started_at"] is not None
     assert run["completed_at"] is not None
     assert run["duration_ms"] is not None and run["duration_ms"] >= 0
     assert "score" not in run
     assert "overall_score" not in run
 
-    # Latest status reflects the run honestly with 0 findings and no score
     latest_resp = client.get(f"/api/v1/repositories/{repo_id}/quality")
     assert latest_resp.status_code == 200
     latest = latest_resp.json()
@@ -152,14 +182,23 @@ def test_create_retrieve_and_no_fabricated_findings_or_scores(client: TestClient
     assert latest["latest_run"]["total_findings"] == 0
     assert "overall_score" not in latest["latest_run"]
 
-    # Retrieve single run by ID
     single_resp = client.get(f"/api/v1/repositories/{repo_id}/quality/runs/{run['id']}")
     assert single_resp.status_code == 200
     assert single_resp.json()["id"] == run["id"]
 
 
-def test_quality_run_history_and_pagination(client: TestClient):
+def test_quality_run_history_and_pagination(
+    client: TestClient,
+    session_factory: sessionmaker,
+    monkeypatch: pytest.MonkeyPatch,
+):
     repo_id = _create_repo(client)
+    _seed_completed_analysis(session_factory, repo_id)
+    monkeypatch.setattr(
+        github_service,
+        "fetch_raw_files_with_hashes",
+        lambda _o, _n, _b, _p: ({}, {}),
+    )
 
     created_ids = []
     for _ in range(3):
@@ -183,30 +222,36 @@ def test_quality_run_history_and_pagination(client: TestClient):
     assert set(created_ids) == {i["id"] for i in b1["items"] + b2["items"]}
 
 
-def test_findings_pagination_and_filters(client: TestClient, session_factory: sessionmaker):
+def test_findings_pagination_and_filters(
+    client: TestClient,
+    session_factory: sessionmaker,
+    monkeypatch: pytest.MonkeyPatch,
+):
     repo_id = _create_repo(client)
+    _seed_completed_analysis(session_factory, repo_id)
+    monkeypatch.setattr(
+        github_service,
+        "fetch_raw_files_with_hashes",
+        lambda _o, _n, _b, _p: ({}, {}),
+    )
     run_id = client.post(f"/api/v1/repositories/{repo_id}/quality/analyze").json()["id"]
     _seed_findings(session_factory, repo_id, run_id)
 
-    # All findings paginated
     p1 = client.get(f"/api/v1/repositories/{repo_id}/quality/findings?limit=2&offset=0")
     assert p1.status_code == 200
     assert p1.json()["total"] == 4
     assert len(p1.json()["items"]) == 2
 
-    # Category filter
     sec = client.get(f"/api/v1/repositories/{repo_id}/quality/findings?category=security")
     assert sec.status_code == 200
     assert sec.json()["total"] == 1
     assert sec.json()["items"][0]["rule_id"] == "SEC-001"
 
-    # Severity filter
     high = client.get(f"/api/v1/repositories/{repo_id}/quality/findings?severity=high")
     assert high.status_code == 200
     assert high.json()["total"] == 1
     assert high.json()["items"][0]["category"] == "architecture"
 
-    # Counts in latest summary
     summary = client.get(f"/api/v1/repositories/{repo_id}/quality").json()["latest_run"]
     assert summary["total_findings"] == 4
     assert summary["counts_by_severity"]["critical"] == 1
@@ -232,7 +277,11 @@ def test_invalid_category_and_severity_return_uniform_422(client: TestClient):
     assert bad_sev.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
-def test_missing_repository_missing_run_and_cross_repo_isolation(client: TestClient):
+def test_missing_repository_missing_run_and_cross_repo_isolation(
+    client: TestClient,
+    session_factory: sessionmaker,
+    monkeypatch: pytest.MonkeyPatch,
+):
     missing_id = "00000000-0000-0000-0000-000000000099"
     for method, path in (
         ("POST", f"/api/v1/repositories/{missing_id}/quality/analyze"),
@@ -240,6 +289,7 @@ def test_missing_repository_missing_run_and_cross_repo_isolation(client: TestCli
         ("GET", f"/api/v1/repositories/{missing_id}/quality/findings"),
         ("GET", f"/api/v1/repositories/{missing_id}/quality/runs"),
         ("GET", f"/api/v1/repositories/{missing_id}/quality/runs/{missing_id}"),
+        ("GET", f"/api/v1/repositories/{missing_id}/quality/metrics/files"),
     ):
         resp = client.request(method, path)
         assert resp.status_code == 404
@@ -247,19 +297,22 @@ def test_missing_repository_missing_run_and_cross_repo_isolation(client: TestCli
 
     repo_a = _create_repo(client, "https://github.com/octocat/quality-a")
     repo_b = _create_repo(client, "https://github.com/octocat/quality-b")
+    _seed_completed_analysis(session_factory, repo_a)
+    monkeypatch.setattr(
+        github_service,
+        "fetch_raw_files_with_hashes",
+        lambda _o, _n, _b, _p: ({}, {}),
+    )
     run_a = client.post(f"/api/v1/repositories/{repo_a}/quality/analyze").json()["id"]
 
-    # Missing run in repo A
     miss_run = client.get(f"/api/v1/repositories/{repo_a}/quality/runs/{missing_id}")
     assert miss_run.status_code == 404
     assert miss_run.json()["error"]["code"] == "NOT_FOUND"
 
-    # Run belonging to repo A must NOT be accessible via repo B
     cross = client.get(f"/api/v1/repositories/{repo_b}/quality/runs/{run_a}")
     assert cross.status_code == 404
     assert cross.json()["error"]["code"] == "NOT_FOUND"
 
-    # Filtering findings in repo B by repo A's run_id must return 404
     cross_findings = client.get(f"/api/v1/repositories/{repo_b}/quality/findings?run_id={run_a}")
     assert cross_findings.status_code == 404
     assert cross_findings.json()["error"]["code"] == "NOT_FOUND"
@@ -315,12 +368,11 @@ def test_db_check_constraints_reject_invalid_category_and_severity(
     session_factory: sessionmaker,
 ):
     repo_id = _create_repo(client)
-    run_id = client.post(f"/api/v1/repositories/{repo_id}/quality/analyze").json()["id"]
-
     with session_factory() as db:
+        run = quality_store.create_quality_run(db, UUID(repo_id), status="pending")
         bad_finding = RepositoryQualityFinding(
             repository_id=UUID(repo_id),
-            run_id=UUID(run_id),
+            run_id=run.id,
             category="not_a_category",
             severity="high",
             title="Invalid",
