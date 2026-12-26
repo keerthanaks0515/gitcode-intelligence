@@ -5,9 +5,13 @@ import type {
   ApiErrorEnvelope,
   ChatMessage,
   ChatResponse,
+  CodeSymbolItem,
   Conversation,
   FileChange,
   GitHubRepositoryMetadata,
+  GraphAnalysisRun,
+  GraphOverviewResponse,
+  ImpactAnalysisResponse,
   IncrementalAnalysisRun,
   KnowledgeIndexStatus,
   LivenessResponse,
@@ -303,4 +307,46 @@ export async function sendRepositoryChat(
       conversation_id: conversationId ?? null,
     }),
   });
+}
+
+export async function buildRepositoryGraph(
+  repositoryId: string,
+  force = false
+): Promise<GraphAnalysisRun> {
+  const query = force ? '?force=true' : '';
+  return requestJson<GraphAnalysisRun>(
+    `/repositories/${repositoryId}/graph/analyze${query}`,
+    { method: 'POST' }
+  );
+}
+
+export async function fetchRepositoryGraph(
+  repositoryId: string
+): Promise<GraphOverviewResponse> {
+  return requestJson<GraphOverviewResponse>(
+    `/repositories/${repositoryId}/graph`
+  );
+}
+
+export async function fetchRepositorySymbols(
+  repositoryId: string,
+  limit = 200
+): Promise<PaginatedResponse<CodeSymbolItem>> {
+  return requestJson<PaginatedResponse<CodeSymbolItem>>(
+    `/repositories/${repositoryId}/symbols?limit=${limit}`
+  );
+}
+
+export async function fetchRepositoryImpact(
+  repositoryId: string,
+  target: string,
+  maxDepth = 4
+): Promise<ImpactAnalysisResponse> {
+  const params = new URLSearchParams({
+    target,
+    max_depth: String(maxDepth),
+  });
+  return requestJson<ImpactAnalysisResponse>(
+    `/repositories/${repositoryId}/impact?${params.toString()}`
+  );
 }

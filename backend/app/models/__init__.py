@@ -14,6 +14,12 @@ from app.models.analysis import (
     RepositoryLanguage,
     RepositoryTechnology,
 )
+from app.models.graph import (
+    RepositoryGraphAnalysisRun,
+    RepositoryGraphEdge,
+    RepositoryGraphNode,
+    RepositorySymbol,
+)
 from app.models.incremental import (
     DependencyRelationship,
     FileAnalysisResult,
@@ -35,11 +41,15 @@ __all__ = [
     "RepositoryConversation",
     "RepositoryDependency",
     "RepositoryFile",
+    "RepositoryGraphAnalysisRun",
+    "RepositoryGraphEdge",
+    "RepositoryGraphNode",
     "RepositoryInsight",
     "RepositoryKnowledgeIndex",
     "RepositoryLanguage",
     "RepositoryMessage",
     "RepositorySnapshot",
+    "RepositorySymbol",
     "RepositoryTechnology",
     "SnapshotFile",
 ]

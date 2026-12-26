@@ -1,11 +1,12 @@
-# GitCode Intelligence — Phase 1 & Phase 2
+# GitCode Intelligence — Phases 1–5
 
 AI-Powered Git Repository Analysis and Incremental Code Intelligence Platform.
 
 - **Phase 1:** Modular monolith foundation (React 18 + TypeScript + Vite + Tailwind CSS, FastAPI + SQLAlchemy 2 + PostgreSQL 16 + Alembic, Docker Compose, Replit, GitHub Actions CI).
 - **Phase 2:** Complete GitHub Public Repository Integration & Intelligence Engine (unauthenticated GitHub REST API, recursive file-tree analysis, language byte/file analytics, evidence-based technology detection, dependency manifest parsing, deterministic README extraction, safe static source-file inspection, and PostgreSQL persistence).
 - **Phase 3:** Incremental Repository Intelligence (commit-SHA snapshots, deterministic SHA-256 file hashing, `ADDED` / `MODIFIED` / `DELETED` / `UNCHANGED` + rename detection, selective re-analysis & unchanged result reuse, dependency impact relationships, analysis run history, and Change Explorer UI).
-- **Phase 4:** AI-Powered Repository Intelligence (provider abstraction with Google `google-genai` `GeminiProvider`, semantic AST/Markdown chunking, reusable embeddings, hybrid vector + keyword + symbol + dependency retrieval, prompt-injection-safe RAG Q&A with file/line citations, and per-repository conversations).
+- **Phase 4:** AI-Powered Repository Intelligence (provider abstraction with Google `google-genai` `GeminiProvider`, semantic AST/Markdown chunking, rate-limited resumable embeddings, hybrid vector + keyword + symbol + dependency retrieval, prompt-injection-safe RAG Q&A with file/line citations, and per-repository conversations).
+- **Phase 5:** Advanced Code Intelligence & Dependency Graph (Python AST + JS/TS symbol extraction, FastAPI/Flask/Express/Django route & SQLAlchemy model detection, NetworkX-backed PostgreSQL dependency graph with evidence & confidence, incremental hash-based graph updates, direct/transitive change impact analysis, React Flow interactive graph UI, and graph-grounded RAG retrieval).
 
 > **Scope & Security Boundaries:**
 > - **Public GitHub repositories only (`https://github.com/{owner}/{repo}`).** Private repository authentication / Personal Access Tokens are **not** implemented yet.
@@ -73,6 +74,24 @@ AI-Powered Git Repository Analysis and Incremental Code Intelligence Platform.
 - `GET /api/v1/repositories/{repository_id}/ai/conversations` — List conversations for a repository
 - `GET /api/v1/repositories/{repository_id}/ai/conversations/{conversation_id}/messages` — List messages in a conversation
 - `POST /api/v1/repositories/{repository_id}/ai/chat` — Ask natural-language questions grounded in retrieved repository evidence
+
+### Phase 5 (Code Intelligence Graph & Impact Analysis)
+- `POST /api/v1/repositories/{repository_id}/graph/analyze` — Build or incrementally update the dependency graph (`?force=true` to bypass hash reuse)
+- `GET /api/v1/repositories/{repository_id}/graph` — Graph overview with nodes, edges, and type counts (`node_type`, `relationship_type`, `search`)
+- `GET /api/v1/repositories/{repository_id}/graph/nodes` — Paginated graph nodes (`node_type`, `search`, `file_path`)
+- `GET /api/v1/repositories/{repository_id}/graph/edges` — Paginated graph edges (`relationship_type`, `node_key`)
+- `GET /api/v1/repositories/{repository_id}/symbols` — Paginated extracted symbols (`symbol_type`, `language`, `search`, `file_path`)
+- `GET /api/v1/repositories/{repository_id}/impact` — Direct & transitive static reverse-dependency impact analysis (`target`, `max_depth`)
+
+**Supported Node Types:** `repository`, `directory`, `file`, `module`, `class`, `function`, `method`, `api_endpoint`, `database_model`, `external_dependency`.
+**Supported Relationship Types:** `CONTAINS`, `DEFINES`, `IMPORTS`, `CALLS`, `INHERITS`, `EXPOSES`, `USES`, `DEPENDS_ON`, `RELATES_TO`.
+**Supported Languages:** Python (AST), JavaScript, and TypeScript.
+**Confidence Levels:** `detected`, `inferred`, `unresolved`.
+
+#### Phase 5 Environment Variables
+- `GRAPH_MAX_FILES` (default `80`)
+- `GRAPH_MAX_NODES` (default `1000`)
+- `GRAPH_MAX_EDGES` (default `2500`)
 
 ---
 

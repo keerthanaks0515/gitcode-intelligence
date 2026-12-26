@@ -8,6 +8,10 @@ import {
   AnalysisWorkspace,
   type AnalysisBundleState,
 } from './components/AnalysisWorkspace';
+import {
+  CodeIntelligenceGraphPanel,
+  type GraphBundleState,
+} from './components/CodeIntelligenceGraphPanel';
 import { GitHubMetadataPanel } from './components/GitHubMetadataPanel';
 import {
   IncrementalPanel,
@@ -19,6 +23,7 @@ import { SystemStatusPanel, type SystemStatusState } from './components/SystemSt
 import {
   analyzeRepository,
   buildKnowledgeIndex,
+  buildRepositoryGraph,
   createRepository,
   extractErrorMessage,
   fetchAIStatus,
@@ -36,6 +41,9 @@ import {
   fetchReadiness,
   fetchRepositories,
   fetchRepositoryChanges,
+  fetchRepositoryGraph,
+  fetchRepositoryImpact,
+  fetchRepositorySymbols,
   sendRepositoryChat,
   triggerIncrementalAnalysis,
 } from './lib/api';
@@ -83,6 +91,19 @@ const EMPTY_AI_STATE: AiBundleState = {
   messages: [],
 };
 
+const EMPTY_GRAPH_STATE: GraphBundleState = {
+  loading: false,
+  running: false,
+  impactLoading: false,
+  error: null,
+  impactError: null,
+  run: null,
+  nodes: [],
+  edges: [],
+  symbols: [],
+  impact: null,
+};
+
 export function App() {
   const [status, setStatus] = useState<SystemStatusState>(INITIAL_STATUS);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -96,6 +117,7 @@ export function App() {
   const [incrementalState, setIncrementalState] =
     useState<IncrementalBundleState>(EMPTY_INCREMENTAL_STATE);
   const [aiState, setAiState] = useState<AiBundleState>(EMPTY_AI_STATE);
+  const [graphState, setGraphState] = useState<GraphBundleState>(EMPTY_GRAPH_STATE);
 
   const loadSystemStatus = useCallback(async () => {
     setStatus((prev) => ({ ...prev, loading: true }));
@@ -322,6 +344,74 @@ export function App() {
     [aiState.activeConversationId]
   );
 
+  const loadGraphBundle = useCallback(async (repo: Repository) => {
+    setGraphState((prev) => ({ ...prev, loading: true, error: null }));
+    try {
+      const [graphRes, symbolsRes] = await Promise.all([
+        fetchRepositoryGraph(repo.id),
+        fetchRepositorySymbols(repo.id),
+      ]);
+      setGraphState((prev) => ({
+        ...prev,
+        loading: false,
+        error: null,
+        run: graphRes.run,
+        nodes: graphRes.nodes,
+        edges: graphRes.edges,
+        symbols: symbolsRes.items,
+      }));
+    } catch (error) {
+      setGraphState((prev) => ({
+        ...prev,
+        loading: false,
+        error: extractErrorMessage(error),
+      }));
+    }
+  }, []);
+
+  const handleBuildGraph = useCallback(
+    async (repo: Repository, force = false) => {
+      setGraphState((prev) => ({ ...prev, running: true, error: null }));
+      try {
+        await buildRepositoryGraph(repo.id, force);
+        await loadGraphBundle(repo);
+        setGraphState((prev) => ({ ...prev, running: false }));
+      } catch (error) {
+        setGraphState((prev) => ({
+          ...prev,
+          running: false,
+          error: extractErrorMessage(error),
+        }));
+      }
+    },
+    [loadGraphBundle]
+  );
+
+  const handleAnalyzeImpact = useCallback(
+    async (repo: Repository, target: string) => {
+      setGraphState((prev) => ({
+        ...prev,
+        impactLoading: true,
+        impactError: null,
+      }));
+      try {
+        const impact = await fetchRepositoryImpact(repo.id, target);
+        setGraphState((prev) => ({
+          ...prev,
+          impactLoading: false,
+          impact,
+        }));
+      } catch (error) {
+        setGraphState((prev) => ({
+          ...prev,
+          impactLoading: false,
+          impactError: extractErrorMessage(error),
+        }));
+      }
+    },
+    []
+  );
+
   const handleSelectAndAnalyze = useCallback(
     async (repo: Repository, force = false) => {
       setSelectedRepo(repo);
@@ -352,6 +442,7 @@ export function App() {
         });
         void loadIncrementalBundle(repo);
         void loadAiBundle(repo);
+        void loadGraphBundle(repo);
       } catch (error) {
         setAnalysisState((prev) => ({
           ...prev,
@@ -360,9 +451,10 @@ export function App() {
           error: extractErrorMessage(error),
         }));
         void loadAiBundle(repo);
+        void loadGraphBundle(repo);
       }
     },
-    [loadIncrementalBundle, loadAiBundle]
+    [loadIncrementalBundle, loadAiBundle, loadGraphBundle]
   );
 
   return (
@@ -378,12 +470,12 @@ export function App() {
                 GitCode Intelligence
               </h1>
               <p className="text-xs text-slate-400">
-                Phase 4 — AI-Powered Repository Intelligence (Hybrid RAG)
+                Phase 5 — Advanced Code Intelligence & Dependency Graph
               </p>
             </div>
           </div>
           <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-200">
-            Phase 4
+            Phase 5
           </span>
         </div>
       </header>
@@ -434,6 +526,13 @@ export function App() {
           onBuildIndex={(repo, force) => void handleBuildAiIndex(repo, force)}
           onSelectConversation={(convId) => void handleSelectConversation(convId)}
           onSendQuestion={(repo, q) => void handleSendAiQuestion(repo, q)}
+        />
+
+        <CodeIntelligenceGraphPanel
+          repository={selectedRepo}
+          state={graphState}
+          onBuildGraph={(repo, force) => void handleBuildGraph(repo, force)}
+          onAnalyzeImpact={(repo, target) => void handleAnalyzeImpact(repo, target)}
         />
 
         <GitHubMetadataPanel

@@ -41,6 +41,10 @@ vi.mock('../lib/api', async () => {
     fetchConversations: vi.fn(),
     fetchConversationMessages: vi.fn(),
     sendRepositoryChat: vi.fn(),
+    buildRepositoryGraph: vi.fn(),
+    fetchRepositoryGraph: vi.fn(),
+    fetchRepositorySymbols: vi.fn(),
+    fetchRepositoryImpact: vi.fn(),
   };
 });
 
@@ -63,6 +67,10 @@ const mockedFetchKnowledgeIndexStatus = vi.mocked(api.fetchKnowledgeIndexStatus)
 const mockedBuildKnowledgeIndex = vi.mocked(api.buildKnowledgeIndex);
 const mockedFetchConversations = vi.mocked(api.fetchConversations);
 const mockedSendRepositoryChat = vi.mocked(api.sendRepositoryChat);
+const mockedBuildRepositoryGraph = vi.mocked(api.buildRepositoryGraph);
+const mockedFetchRepositoryGraph = vi.mocked(api.fetchRepositoryGraph);
+const mockedFetchRepositorySymbols = vi.mocked(api.fetchRepositorySymbols);
+const mockedFetchRepositoryImpact = vi.mocked(api.fetchRepositoryImpact);
 
 const sampleRepo: Repository = {
   id: '11111111-1111-1111-1111-111111111111',
@@ -101,6 +109,17 @@ describe('GitCode Intelligence App', () => {
       database: 'connected',
       timestamp: '2026-12-23T10:00:00Z',
     });
+    mockedFetchRepositoryGraph.mockResolvedValue({
+      repository_id: sampleRepo.id,
+      run: null,
+      nodes: [],
+      edges: [],
+      total_nodes: 0,
+      total_edges: 0,
+      node_type_counts: {},
+      relationship_type_counts: {},
+    });
+    mockedFetchRepositorySymbols.mockResolvedValue({ items: [], total: 0 });
   });
 
   it('shows loading state initially, then connected status and empty list', async () => {
@@ -698,5 +717,146 @@ describe('GitCode Intelligence App', () => {
     expect(
       screen.getByText(/Gemini API rate limit or quota exceeded/i)
     ).toBeInTheDocument();
+  });
+
+  it('builds and renders the Code Intelligence Graph, symbols, and impact analysis', async () => {
+    const user = userEvent.setup();
+    const graphRun = {
+      id: 'gr-1',
+      repository_id: sampleRepo.id,
+      snapshot_id: null,
+      status: 'completed',
+      node_count: 2,
+      edge_count: 1,
+      symbol_count: 1,
+      reused_files_count: 0,
+      reanalyzed_files_count: 2,
+      is_partial: false,
+      error_message: null,
+      started_at: '2026-12-26T10:00:00Z',
+      completed_at: '2026-12-26T10:00:02Z',
+      created_at: '2026-12-26T10:00:00Z',
+    };
+    mockedFetchRepositories.mockResolvedValue({ items: [sampleRepo], total: 1 });
+    mockedAnalyzeRepository.mockRejectedValue(new ApiError('Not run yet', 'NOT_FOUND', 404));
+    mockedBuildRepositoryGraph.mockResolvedValue(graphRun);
+    mockedFetchRepositoryGraph.mockResolvedValue({
+      repository_id: sampleRepo.id,
+      run: graphRun,
+      nodes: [
+        {
+          id: 'n1',
+          repository_id: sampleRepo.id,
+          snapshot_id: null,
+          node_key: 'file:app/models.py',
+          node_type: 'file',
+          label: 'models.py',
+          qualified_name: 'app/models.py',
+          file_path: 'app/models.py',
+          line_start: null,
+          line_end: null,
+          language: 'Python',
+          metadata_json: {},
+          updated_at: '2026-12-26T10:00:02Z',
+        },
+        {
+          id: 'n2',
+          repository_id: sampleRepo.id,
+          snapshot_id: null,
+          node_key: 'file:app/service.py',
+          node_type: 'file',
+          label: 'service.py',
+          qualified_name: 'app/service.py',
+          file_path: 'app/service.py',
+          line_start: null,
+          line_end: null,
+          language: 'Python',
+          metadata_json: {},
+          updated_at: '2026-12-26T10:00:02Z',
+        },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          repository_id: sampleRepo.id,
+          source_node_key: 'file:app/service.py',
+          target_node_key: 'file:app/models.py',
+          relationship_type: 'IMPORTS',
+          source_file: 'app/service.py',
+          line_number: 1,
+          detection_method: 'python_ast_import_from',
+          confidence: 'detected',
+          evidence: 'from app.models import Repo',
+          updated_at: '2026-12-26T10:00:02Z',
+        },
+      ],
+      total_nodes: 2,
+      total_edges: 1,
+      node_type_counts: { file: 2 },
+      relationship_type_counts: { IMPORTS: 1 },
+    });
+    mockedFetchRepositorySymbols.mockResolvedValue({
+      items: [
+        {
+          id: 's1',
+          repository_id: sampleRepo.id,
+          file_path: 'app/models.py',
+          name: 'Repo',
+          qualified_name: 'app.models.Repo',
+          symbol_type: 'database_model',
+          language: 'Python',
+          line_start: 5,
+          line_end: 10,
+          parent_symbol: null,
+          metadata_json: { tablename: 'repos' },
+          updated_at: '2026-12-26T10:00:02Z',
+        },
+      ],
+      total: 1,
+    });
+    mockedFetchRepositoryImpact.mockResolvedValue({
+      repository_id: sampleRepo.id,
+      target_query: 'app/models.py',
+      seed_nodes: ['file:app/models.py'],
+      direct_impacts: [
+        {
+          node_key: 'file:app/service.py',
+          node_type: 'file',
+          label: 'service.py',
+          file_path: 'app/service.py',
+          line_start: null,
+          impact_kind: 'direct',
+          distance: 1,
+          relationship_path: ['file:app/models.py', 'IMPORTS -> file:app/service.py'],
+          confidence: 'detected',
+          evidence: 'from app.models import Repo',
+        },
+      ],
+      transitive_impacts: [],
+      affected_endpoints: [],
+      affected_models: [],
+      disclaimer:
+        'Impact results are based on static dependency graph evidence and indicate potentially affected components, not confirmed runtime failures.',
+    });
+
+    render(<App />);
+    await screen.findByText('Hello-World');
+    await user.click(screen.getByRole('button', { name: /^Analyze$/i }));
+
+    expect(await screen.findByText('Code Intelligence Graph')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Update Graph/i }));
+    expect(mockedBuildRepositoryGraph).toHaveBeenCalledWith(sampleRepo.id, false);
+    expect(await screen.findByText(/models\.py \(file\)/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Symbols$/i }));
+    expect(await screen.findByText('Repo')).toBeInTheDocument();
+    expect(screen.getByText('database_model')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Impact Analysis/i }));
+    await user.type(screen.getByLabelText(/Impact analysis target/i), 'app/models.py');
+    await user.click(screen.getByRole('button', { name: /Analyze Impact/i }));
+
+    expect(await screen.findByText(/direct \(d=1\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/service\.py/i).length).toBeGreaterThanOrEqual(1);
   });
 });
