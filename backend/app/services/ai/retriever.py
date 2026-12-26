@@ -10,8 +10,9 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.data import ai_store, analysis_store, incremental_store
+from app.data import ai_store, analysis_store, graph_store, incremental_store
 from app.models.ai import RepositoryChunk
+from app.services.graph.impact_analyzer import analyze_change_impact
 
 _TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]{1,}")
 
@@ -54,8 +55,14 @@ def _tokenize(text: str) -> set[str]:
     return {tok.lower() for tok in _TOKEN_RE.findall(text)}
 
 
-def _build_intelligence_summary(db: Session, repository_id: UUID) -> str:
-    """Summarize existing Phase 2 & Phase 3 repository intelligence for context grounding."""
+def _build_intelligence_summary(
+    db: Session,
+    repository_id: UUID,
+    *,
+    question: str = "",
+    query_tokens: set[str] | None = None,
+) -> str:
+    """Summarize Phase 2, Phase 3, and Phase 5 graph intelligence for context grounding."""
     lines: list[str] = []
     analysis = analysis_store.fetch_latest_analysis(db, repository_id)
     if analysis is not None:
@@ -94,6 +101,101 @@ def _build_intelligence_summary(db: Session, repository_id: UUID) -> str:
                 for r in rels[:20]
             )
             lines.append(f"Dependency Relationships: {rel_str}")
+
+    # Phase 5: Code intelligence graph & symbol evidence
+    graph_run = graph_store.fetch_latest_graph_run(db, repository_id)
+    if graph_run is not None:
+        lines.append(
+            f"Code Intelligence Graph: status={graph_run.status}, nodes={graph_run.node_count}, "
+            f"edges={graph_run.edge_count}, symbols={graph_run.symbol_count}"
+        )
+        tokens = query_tokens if query_tokens is not None else _tokenize(question)
+
+        symbols, _ = graph_store.fetch_symbols(db, repository_id, limit=300)
+        if symbols:
+            matched_syms = [
+                s
+                for s in symbols
+                if tokens
+                and (
+                    s.name.lower() in tokens
+                    or any(tok in s.qualified_name.lower() for tok in tokens if len(tok) > 2)
+                )
+            ][:15]
+            if matched_syms:
+                sym_str = "; ".join(
+                    f"{s.symbol_type} {s.qualified_name} ({s.file_path}:L{s.line_start}-L{s.line_end})"
+                    for s in matched_syms
+                )
+                lines.append(f"Matching Symbols: {sym_str}")
+
+        edges, _ = graph_store.fetch_graph_edges(db, repository_id, limit=400)
+        if edges:
+            key_edges = [
+                e
+                for e in edges
+                if e.relationship_type in {"IMPORTS", "CALLS", "INHERITS", "EXPOSES", "USES", "RELATES_TO"}
+            ]
+            # Prefer edges matching question tokens when present
+            if tokens:
+                relevant_edges = [
+                    e
+                    for e in key_edges
+                    if any(
+                        tok in e.source_node_key.lower()
+                        or tok in e.target_node_key.lower()
+                        or (e.source_file and tok in e.source_file.lower())
+                        for tok in tokens
+                        if len(tok) > 2
+                    )
+                ]
+            else:
+                relevant_edges = []
+            chosen_edges = (relevant_edges or key_edges)[:20]
+            if chosen_edges:
+                edge_str = "; ".join(
+                    f"{e.source_node_key} -[{e.relationship_type}, {e.confidence}]-> {e.target_node_key}"
+                    + (f" ({e.source_file}:L{e.line_number})" if e.source_file and e.line_number else "")
+                    for e in chosen_edges
+                )
+                lines.append(f"Graph Relationships: {edge_str}")
+
+        # Add static impact evidence when question asks about dependencies/impact/changes
+        impact_keywords = {"impact", "affect", "affected", "change", "depend", "depends", "caller", "call"}
+        if tokens & impact_keywords:
+            nodes, _ = graph_store.fetch_graph_nodes(db, repository_id, limit=500)
+            target_node = next(
+                (
+                    n
+                    for n in nodes
+                    if n.node_type in {"file", "class", "function", "method", "database_model"}
+                    and (
+                        n.label.lower() in tokens
+                        or (n.file_path and any(tok in n.file_path.lower() for tok in tokens if len(tok) > 3))
+                    )
+                ),
+                None,
+            )
+            if target_node is not None:
+                impact = analyze_change_impact(
+                    nodes=nodes,
+                    edges=edges,
+                    target=target_node.node_key,
+                    max_depth=3,
+                )
+                if impact.direct_impacts or impact.transitive_impacts:
+                    direct_str = ", ".join(
+                        f"{i.label} ({i.file_path or i.node_type})"
+                        for i in impact.direct_impacts[:8]
+                    )
+                    trans_str = ", ".join(
+                        f"{i.label} ({i.file_path or i.node_type})"
+                        for i in impact.transitive_impacts[:6]
+                    )
+                    lines.append(
+                        f"Static Change Impact for {target_node.node_key}: "
+                        f"direct=[{direct_str or 'none'}], transitive=[{trans_str or 'none'}]"
+                    )
 
     return "\n".join(lines)
 
@@ -174,7 +276,12 @@ def retrieve_repository_context(
             )
         )
 
-    intelligence_summary = _build_intelligence_summary(db, repository_id)
+    intelligence_summary = _build_intelligence_summary(
+        db,
+        repository_id,
+        question=question,
+        query_tokens=query_tokens,
+    )
     return HybridRetrievalResult(
         chunks=selected,
         intelligence_summary=intelligence_summary,

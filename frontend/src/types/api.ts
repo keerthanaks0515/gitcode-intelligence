@@ -299,3 +299,100 @@ export interface ChatResponse {
   user_message: ChatMessage;
   assistant_message: ChatMessage;
 }
+
+export interface GraphAnalysisRun {
+  id: string;
+  repository_id: string;
+  snapshot_id: string | null;
+  status: string;
+  node_count: number;
+  edge_count: number;
+  symbol_count: number;
+  reused_files_count: number;
+  reanalyzed_files_count: number;
+  is_partial: boolean;
+  error_message: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface GraphNodeItem {
+  id: string;
+  repository_id: string;
+  snapshot_id: string | null;
+  node_key: string;
+  node_type: string;
+  label: string;
+  qualified_name: string | null;
+  file_path: string | null;
+  line_start: number | null;
+  line_end: number | null;
+  language: string | null;
+  metadata_json: Record<string, unknown>;
+  updated_at: string;
+}
+
+export interface GraphEdgeItem {
+  id: string;
+  repository_id: string;
+  source_node_key: string;
+  target_node_key: string;
+  relationship_type: string;
+  source_file: string | null;
+  line_number: number | null;
+  detection_method: string;
+  confidence: string;
+  evidence: string;
+  updated_at: string;
+}
+
+export interface GraphOverviewResponse {
+  repository_id: string;
+  run: GraphAnalysisRun | null;
+  nodes: GraphNodeItem[];
+  edges: GraphEdgeItem[];
+  total_nodes: number;
+  total_edges: number;
+  node_type_counts: Record<string, number>;
+  relationship_type_counts: Record<string, number>;
+}
+
+export interface CodeSymbolItem {
+  id: string;
+  repository_id: string;
+  file_path: string;
+  name: string;
+  qualified_name: string;
+  symbol_type: string;
+  language: string;
+  line_start: number;
+  line_end: number;
+  parent_symbol: string | null;
+  metadata_json: Record<string, unknown>;
+  updated_at: string;
+}
+
+export interface ImpactedComponent {
+  node_key: string;
+  node_type: string;
+  label: string;
+  file_path: string | null;
+  line_start: number | null;
+  impact_kind: string;
+  distance: number;
+  relationship_path: string[];
+  confidence: string;
+  evidence: string;
+}
+
+export interface ImpactAnalysisResponse {
+  repository_id: string;
+  target_query: string;
+  seed_nodes: string[];
+  direct_impacts: ImpactedComponent[];
+  transitive_impacts: ImpactedComponent[];
+  affected_endpoints: ImpactedComponent[];
+  affected_models: ImpactedComponent[];
+  disclaimer: string;
+}

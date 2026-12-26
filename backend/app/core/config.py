@@ -115,6 +115,9 @@ class Settings(BaseModel):
     ai_embedding_retry_max_attempts: int = Field(default=5, ge=1, le=10)
     ai_embedding_retry_base_seconds: float = Field(default=2.0, ge=0.1, le=60.0)
     ai_embedding_batch_size: int = Field(default=20, ge=1, le=100)
+    graph_max_files: int = Field(default=80, ge=5, le=500)
+    graph_max_nodes: int = Field(default=1000, ge=50, le=5000)
+    graph_max_edges: int = Field(default=2500, ge=50, le=10000)
 
     @field_validator("api_v1_prefix")
     @classmethod
@@ -184,4 +187,7 @@ def get_settings() -> Settings:
         ai_embedding_retry_max_attempts=int(os.getenv("AI_EMBEDDING_RETRY_MAX_ATTEMPTS", "5")),
         ai_embedding_retry_base_seconds=float(os.getenv("AI_EMBEDDING_RETRY_BASE_SECONDS", "2.0")),
         ai_embedding_batch_size=int(os.getenv("AI_EMBEDDING_BATCH_SIZE", "20")),
+        graph_max_files=int(os.getenv("GRAPH_MAX_FILES", "80")),
+        graph_max_nodes=int(os.getenv("GRAPH_MAX_NODES", "1000")),
+        graph_max_edges=int(os.getenv("GRAPH_MAX_EDGES", "2500")),
     )
